@@ -59,6 +59,30 @@ export function formatDisplayDate(raw) {
   }).format(d);
 }
 
+const SHORT_MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+export function formatShortDateId(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "-";
+  const d = new Date(s.includes("T") ? s : s.replace(" ", "T"));
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10) || "-";
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${day} ${SHORT_MONTHS_ID[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function formatOrderDateTimeId(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const d = new Date(s.includes("T") ? s : s.replace(" ", "T"));
+  if (Number.isNaN(d.getTime())) return s;
+  const day = String(d.getDate()).padStart(2, "0");
+  const datePart = `${day} ${SHORT_MONTHS_ID[d.getMonth()]} ${d.getFullYear()}`;
+  if (!s.includes(":")) return datePart;
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${datePart} • ${hh}:${mm}`;
+}
+
 export function stripToLocalDigits(raw) {
   let digits = String(raw ?? "").replace(/\D/g, "");
   if (digits.startsWith("62")) digits = digits.slice(2);
@@ -272,4 +296,49 @@ export function buildOsmEmbedUrl(lat, lng) {
   const top = (lat + delta).toFixed(6);
   const bottom = (lat - delta).toFixed(6);
   return `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${lat.toFixed(6)}%2C${lng.toFixed(6)}`;
+}
+
+export function buildGoogleMapPreviewHtml(lat, lng, zoom = 16) {
+  const la = Math.max(-85.0511, Math.min(85.0511, Number(lat) || 0));
+  const ln = Number(lng) || 0;
+  const z = Math.max(5, Math.min(19, Math.round(zoom)));
+  const tileSize = 256;
+  const n = 2 ** z;
+  const worldX = ((ln + 180) / 360) * n;
+  const latRad = (la * Math.PI) / 180;
+  const worldY = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const baseTx = Math.floor(worldX);
+  const baseTy = Math.floor(worldY);
+
+  let tilesHtml = "";
+  for (let dy = -1; dy <= 1; dy++) {
+    const ty = baseTy + dy;
+    if (ty < 0 || ty >= n) continue;
+    for (let dx = -2; dx <= 2; dx++) {
+      const tx = baseTx + dx;
+      const wrappedX = ((tx % n) + n) % n;
+      const ox = Math.round((tx - worldX) * tileSize);
+      const oy = Math.round((ty - worldY) * tileSize);
+      const server = ((wrappedX + ty) % 4 + 4) % 4;
+      const primary = `https://mt${server}.google.com/vt/lyrs=m&hl=id&x=${wrappedX}&y=${ty}&z=${z}`;
+      const fallback = `https://a.basemaps.cartocdn.com/rastertiles/voyager/${z}/${wrappedX}/${ty}.png`;
+      tilesHtml += `<img src="${primary}" alt="" loading="lazy" referrerpolicy="no-referrer" style="left:${ox}px;top:${oy}px;" onerror="this.onerror=null;this.src='${fallback}';">`;
+    }
+  }
+
+  return `
+    <div class="gmap-preview" role="button" tabindex="0" aria-label="Buka lokasi di Google Maps" data-action="open-maps" data-lat="${la}" data-lng="${ln}">
+      <div class="gmap-tile-plane">${tilesHtml}</div>
+      <div class="gmap-pin" aria-hidden="true">
+        <span class="gmap-dot-halo"></span>
+        <svg class="gmap-drop-pin" viewBox="0 0 28 38" width="28" height="38">
+          <ellipse cx="14" cy="36.5" rx="6" ry="2.2" fill="rgba(0,0,0,0.22)"/>
+          <path d="M14 36.5C14 36.5 2 22.8 2 14C2 7.37 7.37 2 14 2C20.63 2 26 7.37 26 14C26 22.8 14 36.5 14 36.5Z" fill="#EA4335"/>
+          <circle cx="14" cy="14" r="5.2" fill="#B31412"/>
+        </svg>
+      </div>
+      <span class="gmap-badge-left">Google Maps</span>
+      <span class="gmap-badge-right">Buka di Maps</span>
+    </div>
+  `;
 }

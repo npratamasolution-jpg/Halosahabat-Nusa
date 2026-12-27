@@ -5,12 +5,17 @@ import {
   THEME_STYLES,
 } from "./config.js";
 import {
+  addThreeMonthsIso,
+  buildGoogleMapPreviewHtml,
   buildOsmEmbedUrl,
   escapeHtml,
   fallbackImageForScale,
   formatBytes,
   formatDisplayDate,
   formatIdr,
+  formatOrderDateTimeId,
+  formatShortDateId,
+  formatWithPlus62,
   isValidIndonesiaNumber,
   orderTypeLabel,
   safeHttpUrl,
@@ -254,9 +259,13 @@ export function renderUnitOrderView(unit, draft) {
   `;
 }
 
-export function renderOrderCard(order, allowAdminActions = false) {
+export function renderOrderCard(order, allowAdminActions = false, options = {}) {
+  const showContactButtons = options.showContactButtons !== false;
   const hasCoords = (Number(order.latitude) || 0) !== 0 || (Number(order.longitude) || 0) !== 0;
   const st = String(order.status || "MENUNGGU").toUpperCase();
+  const hasWaBtn = showContactButtons && Boolean(order.whatsapp);
+  const hasMapBtn = showContactButtons && hasCoords;
+  const hasActionsRow = hasWaBtn || hasMapBtn || allowAdminActions;
   return `
     <div class="card">
       <div class="row-between">
@@ -272,28 +281,30 @@ export function renderOrderCard(order, allowAdminActions = false) {
         <span class="text-xs text-muted">${escapeHtml(order.fullAddress)}</span>
         <span class="text-xs text-muted">Dibuat: ${escapeHtml(formatDisplayDate(order.createdAt))} • WA: ${escapeHtml(order.whatsapp || "-")}</span>
       </div>
-      <div class="row-wrap">
-        ${order.whatsapp ? `
-          <button type="button" class="btn btn-wa btn-sm" data-action="open-wa-phone" data-phone="${escapeHtml(order.whatsapp)}" data-msg="Halo ${escapeHtml(order.clientName)}, mengenai order ${escapeHtml(order.orderId)} (${escapeHtml(order.detailSummary)})">
-            Chat WhatsApp
-          </button>
-        ` : ""}
-        ${hasCoords ? `
-          <button type="button" class="btn btn-outline btn-sm" data-action="open-maps" data-lat="${order.latitude}" data-lng="${order.longitude}">
-            ${ICONS.pin} Buka Peta
-          </button>
-        ` : ""}
-        ${allowAdminActions ? `
-          <select class="select" style="width:auto;min-height:36px;padding:4px 10px;font-size:0.8rem;" data-action="change-order-status" data-order-type="${escapeHtml(order.orderType)}" data-order-id="${escapeHtml(order.orderId)}">
-            <option value="MENUNGGU" ${st.includes("MENUNGGU") ? "selected" : ""}>MENUNGGU</option>
-            <option value="DIPROSES" ${st.includes("PROSES") ? "selected" : ""}>DIPROSES</option>
-            <option value="SELESAI" ${st.includes("SELESAI") ? "selected" : ""}>SELESAI</option>
-          </select>
-          <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete-order" data-order-type="${escapeHtml(order.orderType)}" data-order-id="${escapeHtml(order.orderId)}">
-            ${ICONS.trash} Hapus
-          </button>
-        ` : ""}
-      </div>
+      ${hasActionsRow ? `
+        <div class="row-wrap">
+          ${hasWaBtn ? `
+            <button type="button" class="btn btn-wa btn-sm" data-action="open-wa-phone" data-phone="${escapeHtml(order.whatsapp)}" data-msg="Halo ${escapeHtml(order.clientName)}, mengenai order ${escapeHtml(order.orderId)} (${escapeHtml(order.detailSummary)})">
+              ${ICONS.whatsapp} <span>Chat WhatsApp</span>
+            </button>
+          ` : ""}
+          ${hasMapBtn ? `
+            <button type="button" class="btn btn-outline btn-sm" data-action="open-maps" data-lat="${order.latitude}" data-lng="${order.longitude}">
+              ${ICONS.pin} Buka Peta
+            </button>
+          ` : ""}
+          ${allowAdminActions ? `
+            <select class="select" style="width:auto;min-height:36px;padding:4px 10px;font-size:12px;" data-action="change-order-status" data-order-type="${escapeHtml(order.orderType)}" data-order-id="${escapeHtml(order.orderId)}">
+              <option value="MENUNGGU" ${st.includes("MENUNGGU") ? "selected" : ""}>MENUNGGU</option>
+              <option value="DIPROSES" ${st.includes("PROSES") ? "selected" : ""}>DIPROSES</option>
+              <option value="SELESAI" ${st.includes("SELESAI") ? "selected" : ""}>SELESAI</option>
+            </select>
+            <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete-order" data-order-type="${escapeHtml(order.orderType)}" data-order-id="${escapeHtml(order.orderId)}">
+              ${ICONS.trash} Hapus
+            </button>
+          ` : ""}
+        </div>
+      ` : ""}
     </div>
   `;
 }
@@ -359,7 +370,7 @@ export function renderCartView(cartDraft) {
 
       ${activeOrders.length > 0 ? `
         <h3 class="section-title">Order Sedang Diproses / Menunggu (${activeOrders.length})</h3>
-        ${activeOrders.map((o) => renderOrderCard(o, false)).join("")}
+        ${activeOrders.map((o) => renderOrderCard(o, false, { showContactButtons: isAdmin() })).join("")}
       ` : ""}
     ` : `
       ${completedOrders.length === 0 ? `
@@ -367,41 +378,166 @@ export function renderCartView(cartDraft) {
           <strong>Belum ada riwayat order selesai</strong>
           <span class="text-sm">Pesanan yang telah diselesaikan admin akan muncul di sini.</span>
         </div>
-      ` : completedOrders.map((o) => renderOrderCard(o, false)).join("")}
+      ` : completedOrders.map((o) => renderOrderCard(o, false, { showContactButtons: isAdmin() })).join("")}
     `}
+  `;
+}
+
+function renderAdminOrderCard(order) {
+  const typeKey = String(order.orderType || "").toUpperCase();
+  const typeMeta =
+    typeKey === "CLEANING"
+      ? { label: "Jasa Cleaning AC", icon: ICONS.cleaning }
+      : typeKey === "SERVICE"
+      ? { label: "Jasa Servis AC", icon: ICONS.wrench }
+      : typeKey === "BONGKAR_PASANG"
+      ? { label: "Bongkar Pasang AC", icon: ICONS.construct }
+      : { label: "Order Unit AC Baru", icon: ICONS.truck };
+
+  const statusUpper = String(order.status || "MENUNGGU").trim().toUpperCase();
+  const isCompleted = statusUpper.includes("SELESAI");
+  const isProcessing = statusUpper.includes("PROSES") && !isCompleted;
+  const statusClass = isCompleted ? "done" : isProcessing ? "processing" : "waiting";
+
+  const formattedWa = formatWithPlus62(order.whatsapp) || String(order.whatsapp || "").trim();
+  const lat = Number(order.latitude) || 0;
+  const lng = Number(order.longitude) || 0;
+  const hasCoords = lat !== 0 || lng !== 0;
+  const coordLabel = hasCoords ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : "";
+  const createdLabel = formatOrderDateTimeId(order.createdAt);
+
+  const isCompletedCleaning = typeKey === "CLEANING" && statusUpper === "SELESAI";
+  const doneDateRaw = order.updatedAt || order.createdAt || "";
+  const lastMaintLabel = isCompletedCleaning ? formatShortDateId(doneDateRaw) : "";
+  const nextMaintLabel = isCompletedCleaning ? formatShortDateId(addThreeMonthsIso(doneDateRaw)) : "";
+
+  return `
+    <div class="card admin-order-card">
+      <div class="row-between">
+        <div class="admin-order-type flex-1">
+          ${typeMeta.icon}
+          <span>${escapeHtml(typeMeta.label)}</span>
+        </div>
+        <span class="admin-status-pill ${statusClass}">${escapeHtml(order.status || "MENUNGGU")}</span>
+      </div>
+
+      <strong style="font-size:14px;line-height:20px;">${escapeHtml(order.orderId)} • ${escapeHtml(order.clientName || "-")}</strong>
+      <span class="text-sm">${escapeHtml(order.detailSummary || "-")}</span>
+
+      ${formattedWa ? `
+        <button type="button" class="wa-pill-btn" data-action="open-wa-phone" data-phone="${escapeHtml(formattedWa)}" data-msg="Halo ${escapeHtml(order.clientName || "")}, mengenai order ${escapeHtml(order.orderId)} (${escapeHtml(order.detailSummary || "")})">
+          <span class="wa-icon-circle">${ICONS.whatsapp}</span>
+          <span>WA: ${escapeHtml(formattedWa)}</span>
+        </button>
+      ` : ""}
+
+      ${order.fullAddress ? `<span class="text-sm text-muted">${escapeHtml(order.fullAddress)}</span>` : ""}
+
+      ${hasCoords ? `
+        <div class="col" style="gap:6px;">
+          <button type="button" class="gps-pill-btn" data-action="open-maps" data-lat="${lat}" data-lng="${lng}">
+            <span class="gps-pin-icon">${ICONS.pin}</span>
+            <span>GPS: ${escapeHtml(coordLabel)}</span>
+            ${ICONS.openInNew}
+          </button>
+          ${buildGoogleMapPreviewHtml(lat, lng, 16)}
+        </div>
+      ` : ""}
+
+      ${createdLabel ? `<span class="text-xs text-muted">${escapeHtml(createdLabel)}</span>` : ""}
+
+      ${isCompletedCleaning ? `
+        <div class="maint-derived-banner">
+          ${ICONS.calendar}
+          <span>Terakhir: ${escapeHtml(lastMaintLabel)} • Berikutnya (+3 bln): ${escapeHtml(nextMaintLabel)}</span>
+        </div>
+      ` : ""}
+
+      ${isCompleted ? `
+        <div class="order-locked-banner">
+          ${ICONS.lock}
+          <span>Order telah selesai • status terkunci & tidak dapat diubah atau dihapus.</span>
+        </div>
+      ` : `
+        <div class="admin-status-row">
+          ${["MENUNGGU", "DIPROSES", "SELESAI"].map((stOpt) => {
+            const isCurrent = statusUpper === stOpt;
+            const stCls = stOpt === "SELESAI" ? "done" : stOpt === "DIPROSES" ? "processing" : "waiting";
+            return `
+              <button
+                type="button"
+                class="admin-status-btn ${isCurrent ? `current ${stCls}` : ""}"
+                ${isCurrent || state.isLoading ? "disabled" : ""}
+                data-action="set-order-status"
+                data-order-type="${escapeHtml(order.orderType)}"
+                data-order-id="${escapeHtml(order.orderId)}"
+                data-status="${stOpt}"
+              >${stOpt}</button>
+            `;
+          }).join("")}
+          <button type="button" class="icon-btn" style="color:var(--error);width:40px;height:40px;min-width:40px;min-height:40px;" title="Hapus Order" data-action="delete-order" data-order-type="${escapeHtml(order.orderType)}" data-order-id="${escapeHtml(order.orderId)}">
+            ${ICONS.trash}
+          </button>
+        </div>
+      `}
+    </div>
   `;
 }
 
 export function renderAdminOrdersView() {
   const waiting = state.adminOrders.filter((o) => {
-    const st = String(o.status || "").toUpperCase();
+    const st = String(o.status || "").trim().toUpperCase();
     return !st.includes("SELESAI") && !st.includes("PROSES");
   });
   const processing = state.adminOrders.filter((o) => {
-    const st = String(o.status || "").toUpperCase();
+    const st = String(o.status || "").trim().toUpperCase();
     return st.includes("PROSES") && !st.includes("SELESAI");
   });
-  const done = state.adminOrders.filter((o) => String(o.status || "").toUpperCase().includes("SELESAI"));
+  const done = state.adminOrders.filter((o) => String(o.status || "").trim().toUpperCase().includes("SELESAI"));
   const activeList = state.adminOrdersTab === 0 ? waiting : state.adminOrdersTab === 1 ? processing : done;
+  const sectionTitle =
+    state.adminOrdersTab === 0
+      ? `Daftar Order Masuk (${waiting.length})`
+      : state.adminOrdersTab === 1
+      ? `Daftar Order Diproses (${processing.length})`
+      : `Riwayat Order Selesai (${done.length})`;
+  const emptyTitle =
+    state.adminOrdersTab === 0
+      ? "Belum ada order masuk"
+      : state.adminOrdersTab === 1
+      ? "Belum ada order diproses"
+      : "Belum ada order selesai";
+  const emptySub =
+    state.adminOrdersTab === 0
+      ? "Semua pesanan baru dari client yang menunggu konfirmasi akan tampil di sini."
+      : state.adminOrdersTab === 1
+      ? "Order yang statusnya diubah menjadi DIPROSES akan otomatis berpindah ke sini."
+      : "Riwayat order yang statusnya sudah diubah menjadi SELESAI akan otomatis berpindah ke sini.";
 
   return `
-    <div class="tabs">
-      <button type="button" class="tab-btn ${state.adminOrdersTab === 0 ? "active" : ""}" data-action="admin-tab" data-tab="0">
-        Order Masuk (${waiting.length})
+    <div class="admin-tabs">
+      <button type="button" class="admin-tab-btn ${state.adminOrdersTab === 0 ? "active" : ""}" data-action="admin-tab" data-tab="0">
+        ${ICONS.inbox}
+        <span>${waiting.length > 0 ? `Order Masuk\n(${waiting.length})` : "Order Masuk"}</span>
       </button>
-      <button type="button" class="tab-btn ${state.adminOrdersTab === 1 ? "active" : ""}" data-action="admin-tab" data-tab="1">
-        Diproses (${processing.length})
+      <button type="button" class="admin-tab-btn ${state.adminOrdersTab === 1 ? "active" : ""}" data-action="admin-tab" data-tab="1">
+        ${ICONS.sync}
+        <span>${processing.length > 0 ? `Order Diproses\n(${processing.length})` : "Order Diproses"}</span>
       </button>
-      <button type="button" class="tab-btn ${state.adminOrdersTab === 2 ? "active" : ""}" data-action="admin-tab" data-tab="2">
-        Selesai (${done.length})
+      <button type="button" class="admin-tab-btn ${state.adminOrdersTab === 2 ? "active" : ""}" data-action="admin-tab" data-tab="2">
+        ${ICONS.checkCircle}
+        <span>${done.length > 0 ? `Order Selesai\n(${done.length})` : "Order Selesai"}</span>
       </button>
     </div>
     ${activeList.length === 0 ? `
       <div class="card empty-state">
-        <strong>Tidak ada order pada tab ini</strong>
-        <span class="text-sm">Data tersinkronisasi langsung dengan Google Spreadsheet.</span>
+        <strong>${escapeHtml(emptyTitle)}</strong>
+        <span class="text-sm">${escapeHtml(emptySub)}</span>
       </div>
-    ` : activeList.map((o) => renderOrderCard(o, true)).join("")}
+    ` : `
+      <h2 class="section-title" style="margin-top:2px;">${escapeHtml(sectionTitle)}</h2>
+      ${activeList.map((o) => renderAdminOrderCard(o)).join("")}
+    `}
   `;
 }
 
@@ -420,7 +556,7 @@ export function renderPdfDocsView({ mode }) {
   return `
     <div class="row-between">
       <div class="col flex-1">
-        <h2 class="section-title" style="font-size:1.25rem;">${escapeHtml(title)}</h2>
+        <h2 class="section-title" style="font-size:20px;line-height:28px;">${escapeHtml(title)}</h2>
         <p class="section-sub">${escapeHtml(subtitle)}</p>
       </div>
       ${admin ? `
@@ -529,8 +665,6 @@ export function renderAccountView(draft) {
   if (!isValidIndonesiaNumber(user.whatsapp)) missing.push("No WhatsApp (+62)");
   if (!user.defaultAddress) missing.push("Alamat Default");
 
-  const orders = admin ? state.adminOrders : state.myOrders;
-
   return `
     ${missing.length > 0 ? `
       <div class="card warning text-sm">
@@ -553,7 +687,7 @@ export function renderAccountView(draft) {
           <input id="profile-gallery-input" type="file" accept="image/*" hidden data-action="pick-profile-photo">
         </div>
         <div class="col flex-1" style="gap:4px;">
-          <h2 class="section-title" style="font-size:1.18rem;">${escapeHtml(user.username)}</h2>
+          <h2 class="section-title" style="font-size:18px;line-height:24px;">${escapeHtml(user.username)}</h2>
           <span class="text-sm text-muted">${escapeHtml(user.email || "-")}</span>
           <div class="row-wrap" style="gap:6px;margin-top:2px;">
             <span class="pill ${admin ? "" : "secondary"}">Role: ${escapeHtml(user.role)}</span>
@@ -580,13 +714,6 @@ export function renderAccountView(draft) {
       <button type="button" class="btn btn-primary btn-block" data-action="save-profile" ${state.isLoading ? "disabled" : ""}>
         ${state.isLoading ? `<span class="spinner"></span>` : ""} Simpan Profil
       </button>
-    </div>
-
-    <div class="card">
-      <div class="row-between">
-        <h3 class="section-title">${admin ? `Ringkasan Order Masuk (${orders.length})` : `Order Saya (${orders.length})`}</h3>
-      </div>
-      ${orders.length === 0 ? `<p class="section-sub">Belum ada order tercatat.</p>` : orders.slice(0, 6).map((o) => renderOrderCard(o, admin)).join("")}
     </div>
 
     <button type="button" class="btn btn-danger-outline btn-block" data-action="logout">

@@ -381,7 +381,7 @@ function renderHomeView() {
           <span class="maint-tile-title">Maintenance Terakhir</span>
         </div>
         <div class="date">${escapeHtml(state.lastMaintenance?.lastServiceDate || "Belum ada")}</div>
-        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.lastMaintenance ? `${state.lastMaintenance.unitLabel}` : "Muncul setelah order Jasa Cleaning AC selesai")}</div>
+        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.lastMaintenance ? [state.lastMaintenance.unitLabel, state.lastMaintenance.brand].filter(Boolean).join(" • ") : "Muncul setelah order Jasa Cleaning AC selesai")}</div>
       </button>
       <button type="button" class="maint-tile" data-action="nav" data-route="maintenance_history">
         <div class="maint-tile-head">
@@ -389,7 +389,7 @@ function renderHomeView() {
           <span class="maint-tile-title">Jadwal Akan Datang</span>
         </div>
         <div class="date">${escapeHtml(state.nextMaintenance?.nextScheduleDate || "Belum terjadwal")}</div>
-        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.nextMaintenance ? `${state.nextMaintenance.unitLabel}` : "Otomatis +3 bulan dari cleaning terakhir")}</div>
+        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.nextMaintenance ? [state.nextMaintenance.unitLabel, state.nextMaintenance.brand].filter(Boolean).join(" • ") : "Otomatis +3 bulan dari cleaning terakhir")}</div>
       </button>
     </div>
 
@@ -544,16 +544,32 @@ function render() {
 
   const admin = isAdmin();
   const topNav = [
-    { route: "home", label: "Home", icon: ICONS.home },
-    { route: "maintenance", label: "Kartu Maintenance", icon: ICONS.badge },
-    { route: "my_reports", label: admin ? "Laporan AC Client" : "Laporan AC Saya", icon: ICONS.assignment },
-    { route: "account", label: "Akun Saya", icon: ICONS.person },
+    { route: "home", label: "Home", icon: ICONS.home, iconOutline: ICONS.homeOutline },
+    { route: "maintenance", label: "Kartu Maintenance", icon: ICONS.badge, iconOutline: ICONS.badgeOutline },
+    { route: "my_reports", label: admin ? "Laporan AC Client" : "Laporan AC Saya", icon: ICONS.assignment, iconOutline: ICONS.assignmentOutline },
+    { route: "account", label: "Akun Saya", icon: ICONS.person, iconOutline: ICONS.personOutline },
   ];
   const isTopLevel = topNav.some((n) => n.route === state.route);
+  const adminWaitingCount = state.adminOrders.filter((o) => {
+    const st = String(o.status || "").trim().toUpperCase();
+    return !st.includes("SELESAI") && !st.includes("PROSES");
+  }).length;
+  const adminProcessingCount = state.adminOrders.filter((o) => {
+    const st = String(o.status || "").trim().toUpperCase();
+    return st.includes("PROSES") && !st.includes("SELESAI");
+  }).length;
+  const adminDoneCount = state.adminOrders.filter((o) => String(o.status || "").trim().toUpperCase().includes("SELESAI")).length;
+  const adminHeaderTitle =
+    state.adminOrdersTab === 0
+      ? `Order Masuk (${adminWaitingCount})`
+      : state.adminOrdersTab === 1
+      ? `Order Diproses (${adminProcessingCount})`
+      : `Order Selesai (${adminDoneCount})`;
+
   const subTitles = {
     maintenance_history: "Riwayat & Jadwal Maintenance",
     cart: "Keranjang Saya",
-    admin_orders: "Order Masuk Admin",
+    admin_orders: adminHeaderTitle,
     settings: "Pengaturan",
     order_cleaning: "Order Jasa Cleaning AC",
     order_service: "Order Jasa Servis AC",
@@ -596,12 +612,14 @@ function render() {
               <span>${escapeHtml(state.settings.user.role)}</span>
             </div>
           </div>
-          ${topNav.map((item) => `
-            <button type="button" class="rail-item ${state.route === item.route ? "active" : ""}" data-action="nav" data-route="${item.route}">
-              <span style="width:22px;height:22px;display:inline-flex;">${item.icon}</span>
+          ${topNav.map((item) => {
+            const active = state.route === item.route;
+            return `
+            <button type="button" class="rail-item ${active ? "active" : ""}" data-action="nav" data-route="${item.route}">
+              <span style="width:24px;height:24px;display:inline-flex;flex-shrink:0;">${active ? item.icon : item.iconOutline}</span>
               <span>${escapeHtml(item.label)}</span>
-            </button>
-          `).join("")}
+            </button>`;
+          }).join("")}
           <div class="rail-footer">Web App • Terintegrasi Google Spreadsheet</div>
         </aside>
       ` : ""}
@@ -657,12 +675,14 @@ function render() {
 
     ${isTopLevel ? `
       <nav class="bottom-nav" aria-label="Navigasi bawah">
-        ${topNav.map((item) => `
-          <button type="button" class="bnav-item ${state.route === item.route ? "active" : ""}" data-action="nav" data-route="${item.route}">
-            <span class="bnav-pill">${item.icon}</span>
+        ${topNav.map((item) => {
+          const active = state.route === item.route;
+          return `
+          <button type="button" class="bnav-item ${active ? "active" : ""}" data-action="nav" data-route="${item.route}">
+            <span class="bnav-pill">${active ? item.icon : item.iconOutline}</span>
             <span class="bnav-label">${escapeHtml(item.label)}</span>
-          </button>
-        `).join("")}
+          </button>`;
+        }).join("")}
       </nav>
     ` : ""}
   `;
@@ -1537,6 +1557,19 @@ document.addEventListener("click", async (e) => {
       await syncAllData();
     } catch (err) { showToast(err.message, true); }
     finally { state.isLoading = false; render(); }
+  } else if (act === "set-order-status") {
+    const { orderType, orderId, status } = target.dataset;
+    state.isLoading = true; render();
+    try {
+      const resp = await gasCall("updateOrderStatus", { orderType, orderId, status });
+      if (!resp.success) throw new Error(resp.message);
+      showToast(`Status ${orderId} diubah ke ${status}.`);
+      await syncAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      state.isLoading = false; render();
+    }
   } else if (act === "delete-order") {
     if (!confirm(`Hapus order ${target.dataset.orderId}?`)) return;
     try {
