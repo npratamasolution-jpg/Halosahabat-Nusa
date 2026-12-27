@@ -14,10 +14,11 @@ import {
   isValidIndonesiaNumber,
   orderTypeLabel,
   safeHttpUrl,
+  safePhotoUrl,
   statusPillClass,
   stripToLocalDigits,
 } from "./helpers.js";
-import { isAdmin, state } from "./state.js";
+import { getLocalProfilePhoto, isAdmin, state } from "./state.js";
 
 function renderLocationBlock(prefix, lat, lng, address) {
   const la = Number(lat) || 0;
@@ -519,7 +520,10 @@ export function renderMaintenanceCardsView() {
 export function renderAccountView(draft) {
   const user = state.settings.user;
   const admin = isAdmin();
-  const photo = safeHttpUrl(user.photoUrl);
+  const localPhoto = safePhotoUrl(getLocalProfilePhoto(user));
+  const remotePhoto = safePhotoUrl(user.photoUrl);
+  const photo = localPhoto || remotePhoto;
+  const initialLetter = escapeHtml((user.username || "U").slice(0, 1).toUpperCase());
   const missing = [];
   if (!photo) missing.push("Foto Profil");
   if (!isValidIndonesiaNumber(user.whatsapp)) missing.push("No WhatsApp (+62)");
@@ -535,22 +539,29 @@ export function renderAccountView(draft) {
     ` : ""}
 
     <div class="card">
-      <div class="row" style="align-items:flex-start;">
+      <div class="row" style="align-items:center;gap:14px;">
         <div class="avatar-wrap">
-          ${photo
-            ? `<img class="avatar" src="${escapeHtml(photo)}" alt="Foto profil ${escapeHtml(user.username)}">`
-            : `<div class="avatar">${escapeHtml((user.username || "U").slice(0, 1).toUpperCase())}</div>`}
-          <label class="avatar-cam-btn" title="Ubah foto profil" style="cursor:pointer;">
-            ${ICONS.camera}
-            <input type="file" accept="image/*" hidden data-action="pick-profile-photo">
-          </label>
+          <button type="button" class="avatar-trigger" data-action="open-photo-source" aria-label="Pilih Foto Profil">
+            ${photo
+              ? `<img class="avatar" src="${escapeHtml(photo)}" alt="Foto profil ${escapeHtml(user.username)}" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="avatar" style="display:none;">${initialLetter}</div>`
+              : `<div class="avatar">${initialLetter}</div>`}
+          </button>
+          <button type="button" class="avatar-cam-btn" data-action="open-photo-source" title="Ubah foto profil" aria-label="Ubah foto profil">
+            ${ICONS.addPhoto}
+          </button>
+          <input id="profile-camera-input" type="file" accept="image/*" capture="user" hidden data-action="pick-profile-photo">
+          <input id="profile-gallery-input" type="file" accept="image/*" hidden data-action="pick-profile-photo">
         </div>
-        <div class="col flex-1">
-          <div class="row-wrap">
-            <h2 class="section-title" style="font-size:1.2rem;">${escapeHtml(user.username)}</h2>
-            <span class="pill ${admin ? "" : "secondary"}">${escapeHtml(user.role)}</span>
-          </div>
+        <div class="col flex-1" style="gap:4px;">
+          <h2 class="section-title" style="font-size:1.18rem;">${escapeHtml(user.username)}</h2>
           <span class="text-sm text-muted">${escapeHtml(user.email || "-")}</span>
+          <div class="row-wrap" style="gap:6px;margin-top:2px;">
+            <span class="pill ${admin ? "" : "secondary"}">Role: ${escapeHtml(user.role)}</span>
+            <button type="button" class="btn btn-outline photo-action-btn" data-action="open-photo-source" ${state.isLoading ? "disabled" : ""}>
+              ${ICONS.addPhoto}
+              <span>${photo ? "Ganti Foto" : "Tambah Foto"}</span>
+            </button>
+          </div>
           ${state.settings.lastSyncLabel ? `<span class="text-xs text-muted">Sinkron terakhir: ${escapeHtml(state.settings.lastSyncLabel)}</span>` : ""}
         </div>
       </div>

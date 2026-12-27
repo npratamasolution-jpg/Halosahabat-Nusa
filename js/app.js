@@ -16,7 +16,9 @@ import {
   fallbackImageForScale,
   formatIdr,
   formatWithPlus62,
+  isMobileBrowser,
   isValidIndonesiaNumber,
+  normalizeImageUrl,
   nowFormatted,
   openAdminWhatsApp,
   openGoogleMaps,
@@ -24,15 +26,18 @@ import {
   readFileAsBase64,
   reverseGeocode,
   safeHttpUrl,
+  safePhotoUrl,
   stripToLocalDigits,
   triggerBase64PdfDownload,
 } from "./helpers.js";
 import {
   applyThemeToDocument,
+  getLocalProfilePhoto,
   isAdmin,
   isLoggedIn,
   pendingAdminOrdersCount,
   persistState,
+  setLocalProfilePhoto,
   state,
   totalCartBadgeCount,
 } from "./state.js";
@@ -141,7 +146,7 @@ function mergeNotifications() {
   }
   const u = state.settings.user;
   const missing = [];
-  if (!u.photoUrl) missing.push("Foto Profil");
+  if (!safePhotoUrl(getLocalProfilePhoto(u)) && !safePhotoUrl(u.photoUrl)) missing.push("Foto Profil");
   if (!isValidIndonesiaNumber(u.whatsapp)) missing.push("No WhatsApp (+62)");
   if (!u.defaultAddress) missing.push("Alamat Default");
 
@@ -371,18 +376,20 @@ function renderHomeView() {
 
     <div class="two-col">
       <button type="button" class="maint-tile" data-action="nav" data-route="maintenance_history">
-        <div class="row" style="gap:6px;color:var(--primary);font-size:0.78rem;font-weight:700;">
-          ${ICONS.history} <span>Maintenance Terakhir</span>
+        <div class="maint-tile-head">
+          <span class="maint-tile-icon">${ICONS.history}</span>
+          <span class="maint-tile-title">Maintenance Terakhir</span>
         </div>
         <div class="date">${escapeHtml(state.lastMaintenance?.lastServiceDate || "Belum ada")}</div>
-        <div class="text-xs text-muted">${escapeHtml(state.lastMaintenance ? `${state.lastMaintenance.unitLabel}` : "Muncul setelah order Jasa Cleaning AC selesai")}</div>
+        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.lastMaintenance ? `${state.lastMaintenance.unitLabel}` : "Muncul setelah order Jasa Cleaning AC selesai")}</div>
       </button>
       <button type="button" class="maint-tile" data-action="nav" data-route="maintenance_history">
-        <div class="row" style="gap:6px;color:var(--primary);font-size:0.78rem;font-weight:700;">
-          ${ICONS.calendar} <span>Jadwal Akan Datang</span>
+        <div class="maint-tile-head">
+          <span class="maint-tile-icon">${ICONS.calendar}</span>
+          <span class="maint-tile-title">Jadwal Akan Datang</span>
         </div>
         <div class="date">${escapeHtml(state.nextMaintenance?.nextScheduleDate || "Belum terjadwal")}</div>
-        <div class="text-xs text-muted">${escapeHtml(state.nextMaintenance ? `${state.nextMaintenance.unitLabel}` : "Otomatis +3 bulan dari cleaning terakhir")}</div>
+        <div class="text-xs text-muted maint-tile-detail">${escapeHtml(state.nextMaintenance ? `${state.nextMaintenance.unitLabel}` : "Otomatis +3 bulan dari cleaning terakhir")}</div>
       </button>
     </div>
 
@@ -653,7 +660,7 @@ function render() {
         ${topNav.map((item) => `
           <button type="button" class="bnav-item ${state.route === item.route ? "active" : ""}" data-action="nav" data-route="${item.route}">
             <span class="bnav-pill">${item.icon}</span>
-            <span>${escapeHtml(item.label)}</span>
+            <span class="bnav-label">${escapeHtml(item.label)}</span>
           </button>
         `).join("")}
       </nav>
@@ -663,8 +670,235 @@ function render() {
   renderChatFab();
 }
 
+let activeCameraStream = null;
+
+function stopActiveCamera() {
+  if (activeCameraStream) {
+    activeCameraStream.getTracks().forEach((t) => t.stop());
+    activeCameraStream = null;
+  }
+}
+
 function closeModal() {
+  stopActiveCamera();
   modalRoot.innerHTML = "";
+}
+
+async function handleProfilePhotoFile(file) {
+  if (!file) return;
+  try {
+    const { fileName, base64, dataUrl } = await compressImageToJpegBase64(file, 640, 0.82);
+    // Simpan lokal segera seperti APK agar preview selalu tampil dan tersimpan per akun
+    setLocalProfilePhoto(dataUrl);
+    state.isLoading = true;
+    mergeNotifications();
+    render();
+    try {
+      const waValue = drafts.ac.wa ? formatWithPlus62(drafts.ac.wa) : (state.settings.user.whatsapp || "");
+      const addrValue = drafts.ac.address || state.settings.user.defaultAddress || "";
+      const latValue = Number(drafts.ac.lat) || Number(state.settings.user.defaultLatitude) || 0;
+      const lngValue = Number(drafts.ac.lng) || Number(state.settings.user.defaultLongitude) || 0;
+      const resp = await gasCall("updateProfile", {
+        whatsapp: waValue,
+        defaultAddress: addrValue,
+        defaultLatitude: latValue,
+        defaultLongitude: lngValue,
+        photoBase64: base64,
+        photoFileName: fileName,
+        photoMimeType: "image/jpeg",
+      });
+      if (!resp.success) throw new Error(resp.message || "Gagal mengunggah foto profil ke server.");
+      if (resp.photoUrl) {
+        state.settings.user.photoUrl = normalizeImageUrl(resp.photoUrl) || resp.photoUrl;
+        persistState();
+      }
+      mergeNotifications();
+      showToast("Foto profil berhasil diperbarui.");
+    } catch (syncErr) {
+      showToast(`Foto profil tersimpan di perangkat ini. Sinkron server tertunda: ${syncErr.message}`, true);
+    }
+  } catch (err) {
+    showToast(err.message || "Gagal memproses foto profil.", true);
+  } finally {
+    state.isLoading = false;
+    render();
+  }
+}
+
+function openPhotoSourceModal() {
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal-bg">
+      <div class="modal-panel" style="max-width:400px;">
+        <div class="row-between">
+          <h3 class="section-title">Pilih Foto Profil</h3>
+          <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+        </div>
+        <p class="text-sm text-muted" style="margin:0;">
+          Tambahkan foto profil langsung dari kamera atau unggah dari galeri.
+        </p>
+        <div class="col" style="gap:10px;">
+          <button type="button" class="btn btn-primary btn-block" data-action="photo-source-camera">
+            ${ICONS.camera}
+            <span>Ambil dari Kamera</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-block" data-action="photo-source-gallery">
+            ${ICONS.gallery}
+            <span>Upload dari Galeri</span>
+          </button>
+        </div>
+        <div class="row" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-text btn-sm" data-action="close-modal">Batal</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function openLiveCameraModal(facingMode = "user") {
+  stopActiveCamera();
+  let capturedBlob = null;
+  let capturedUrl = "";
+  let currentFacing = facingMode;
+
+  const drawError = (msg) => {
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal-bg">
+        <div class="modal-panel" style="max-width:420px;">
+          <div class="row-between">
+            <h3 class="section-title">Kamera Tidak Tersedia</h3>
+            <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+          </div>
+          <div class="banner error">${escapeHtml(msg)}</div>
+          <div class="col" style="gap:10px;">
+            <button type="button" class="btn btn-primary btn-block" data-action="photo-source-camera-native">
+              ${ICONS.camera}
+              <span>Pilih / Buka Kamera Perangkat</span>
+            </button>
+            <button type="button" class="btn btn-outline btn-block" data-action="photo-source-gallery">
+              ${ICONS.gallery}
+              <span>Upload dari Galeri</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    drawError("Browser ini belum mendukung akses kamera langsung. Gunakan kamera perangkat atau upload dari galeri.");
+    return;
+  }
+
+  const cleanupCapturedUrl = () => {
+    if (capturedUrl) {
+      URL.revokeObjectURL(capturedUrl);
+      capturedUrl = "";
+    }
+  };
+
+  const renderCamera = async () => {
+    cleanupCapturedUrl();
+    capturedBlob = null;
+    stopActiveCamera();
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal-bg">
+        <div class="modal-panel" style="max-width:460px;">
+          <div class="row-between">
+            <h3 class="section-title">Ambil Foto Profil</h3>
+            <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+          </div>
+          <div class="camera-stage">
+            <video id="cam-preview-video" autoplay playsinline muted class="${currentFacing === "user" ? "mirrored" : ""}"></video>
+          </div>
+          <div class="row-between" style="gap:10px;">
+            <button type="button" class="btn btn-outline btn-sm" id="cam-flip-btn" title="Ganti Kamera">
+              ${ICONS.flipCamera} <span>Balik</span>
+            </button>
+            <button type="button" class="btn btn-primary flex-1" id="cam-shutter-btn">
+              ${ICONS.camera} <span>Ambil Foto</span>
+            </button>
+            <button type="button" class="btn btn-text btn-sm" data-action="close-modal">Batal</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: currentFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      // Pastikan modal masih terbuka
+      const video = document.getElementById("cam-preview-video");
+      if (!video) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      activeCameraStream = stream;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+
+      document.getElementById("cam-flip-btn")?.addEventListener("click", () => {
+        currentFacing = currentFacing === "user" ? "environment" : "user";
+        renderCamera();
+      });
+
+      document.getElementById("cam-shutter-btn")?.addEventListener("click", () => {
+        const v = document.getElementById("cam-preview-video");
+        if (!v || !v.videoWidth) return;
+        const canvas = document.createElement("canvas");
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+        const ctx = canvas.getContext("2d");
+        if (currentFacing === "user") {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          if (!blob) return;
+          stopActiveCamera();
+          capturedBlob = blob;
+          capturedUrl = URL.createObjectURL(blob);
+          modalRoot.innerHTML = `
+            <div class="modal-backdrop" data-action="close-modal-bg">
+              <div class="modal-panel" style="max-width:460px;">
+                <div class="row-between">
+                  <h3 class="section-title">Pratinjau Foto</h3>
+                  <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+                </div>
+                <div class="camera-stage">
+                  <img src="${capturedUrl}" alt="Pratinjau foto profil">
+                </div>
+                <div class="row" style="gap:10px;">
+                  <button type="button" class="btn btn-outline flex-1" id="cam-retake-btn">Ulangi</button>
+                  <button type="button" class="btn btn-primary flex-1" id="cam-use-btn">${ICONS.check} <span>Gunakan Foto</span></button>
+                </div>
+              </div>
+            </div>
+          `;
+          document.getElementById("cam-retake-btn")?.addEventListener("click", () => renderCamera());
+          document.getElementById("cam-use-btn")?.addEventListener("click", async () => {
+            if (!capturedBlob) return;
+            const file = new File([capturedBlob], `profile_cam_${Date.now()}.jpg`, { type: "image/jpeg" });
+            cleanupCapturedUrl();
+            closeModal();
+            await handleProfilePhotoFile(file);
+          });
+        }, "image/jpeg", 0.9);
+      });
+    } catch (err) {
+      stopActiveCamera();
+      const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      drawError(
+        denied
+          ? "Izin kamera ditolak oleh browser. Izinkan akses kamera di pengaturan browser atau upload foto dari galeri."
+          : "Tidak dapat membuka kamera pada perangkat ini. Pastikan kamera tersedia atau upload foto dari galeri."
+      );
+    }
+  };
+
+  await renderCamera();
 }
 
 function openPickerModal(title, targetKey, optionsKey) {
@@ -988,31 +1222,9 @@ document.addEventListener("change", async (e) => {
     }
   } else if (act === "pick-profile-photo") {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    try {
-      const { fileName, base64, dataUrl } = await compressImageToJpegBase64(file);
-      state.isLoading = true;
-      render();
-      const resp = await gasCall("updateProfile", {
-        whatsapp: formatWithPlus62(drafts.ac.wa),
-        defaultAddress: drafts.ac.address,
-        defaultLatitude: drafts.ac.lat,
-        defaultLongitude: drafts.ac.lng,
-        photoBase64: base64,
-        photoFileName: fileName,
-        photoMimeType: "image/jpeg",
-      });
-      if (!resp.success) throw new Error(resp.message || "Gagal mengunggah foto profil.");
-      state.settings.user.photoUrl = resp.photoUrl || dataUrl;
-      persistState();
-      mergeNotifications();
-      showToast("Foto profil berhasil diperbarui.");
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      state.isLoading = false;
-      render();
-    }
+    await handleProfilePhotoFile(file);
   }
 });
 
@@ -1354,6 +1566,21 @@ document.addEventListener("click", async (e) => {
       showToast("Profil berhasil disimpan.");
     } catch (err) { showToast(err.message, true); }
     finally { state.isLoading = false; render(); }
+  } else if (act === "open-photo-source") {
+    openPhotoSourceModal();
+  } else if (act === "photo-source-camera") {
+    if (isMobileBrowser()) {
+      closeModal();
+      document.getElementById("profile-camera-input")?.click();
+    } else {
+      await openLiveCameraModal("user");
+    }
+  } else if (act === "photo-source-camera-native") {
+    closeModal();
+    document.getElementById("profile-camera-input")?.click();
+  } else if (act === "photo-source-gallery") {
+    closeModal();
+    document.getElementById("profile-gallery-input")?.click();
   } else if (act === "logout") {
     await handleLogout();
   } else if (act === "set-theme") {

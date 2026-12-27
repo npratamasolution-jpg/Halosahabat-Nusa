@@ -40,6 +40,10 @@ export const state = {
     adminWhatsapp: persisted.adminWhatsapp || DEFAULT_ADMIN_WA,
     adminChatMessage: persisted.adminChatMessage || DEFAULT_ADMIN_MESSAGE,
     lastSyncLabel: persisted.lastSyncLabel || "",
+    localProfilePhotos:
+      persisted.localProfilePhotos && typeof persisted.localProfilePhotos === "object"
+        ? persisted.localProfilePhotos
+        : {},
   },
   notifiedIds: Array.isArray(persisted.notifiedIds) ? persisted.notifiedIds : [],
   cartItems: Array.isArray(persisted.cartItems) ? persisted.cartItems : [],
@@ -97,6 +101,7 @@ export function persistState() {
       adminWhatsapp: state.settings.adminWhatsapp,
       adminChatMessage: state.settings.adminChatMessage,
       lastSyncLabel: state.settings.lastSyncLabel,
+      localProfilePhotos: state.settings.localProfilePhotos,
       notifiedIds: state.notifiedIds.slice(-200),
       cartItems: state.cartItems,
     };
@@ -104,6 +109,26 @@ export function persistState() {
   } catch {
     // Abaikan jika penyimpanan browser penuh / diblokir
   }
+}
+
+export function profilePhotoKey(user = state.settings.user) {
+  return String(user?.userId || user?.username || "").trim().toLowerCase();
+}
+
+export function getLocalProfilePhoto(user = state.settings.user) {
+  const key = profilePhotoKey(user);
+  if (!key) return "";
+  return state.settings.localProfilePhotos?.[key] || "";
+}
+
+export function setLocalProfilePhoto(dataUrl, user = state.settings.user) {
+  const key = profilePhotoKey(user);
+  if (!key) return;
+  if (!state.settings.localProfilePhotos || typeof state.settings.localProfilePhotos !== "object") {
+    state.settings.localProfilePhotos = {};
+  }
+  state.settings.localProfilePhotos[key] = dataUrl || "";
+  persistState();
 }
 
 export function isLoggedIn() {

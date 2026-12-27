@@ -88,6 +88,21 @@ export function normalizeImageUrl(rawUrl) {
   return safeHttpUrl(s);
 }
 
+export function safePhotoUrl(rawUrl) {
+  const s = String(rawUrl ?? "").trim();
+  if (!s) return "";
+  if (/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) {
+    return s;
+  }
+  return normalizeImageUrl(s);
+}
+
+export function isMobileBrowser() {
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches && window.innerWidth <= 900);
+}
+
 export function fallbackImageForScale(scale) {
   const sc = String(scale ?? "").toLowerCase();
   if (sc === "komersial") return "./assets/img_ac_commercial.jpg";
