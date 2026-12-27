@@ -635,21 +635,6 @@ export function renderSettingsView() {
         Aktifkan Izin Notifikasi Browser
       </button>
     </div>
-
-    <div class="card">
-      <h3 class="section-title">Koneksi Google Apps Script Web App</h3>
-      <div class="field">
-        <label>URL Web App (/exec)</label>
-        <input class="input" data-field="set_gas_url" value="${escapeHtml(s.gasWebAppUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
-      </div>
-      <div class="field">
-        <label>API Token (Opsional — jika diaktifkan di Apps Script)</label>
-        <input class="input" type="password" data-field="set_api_token" value="${escapeHtml(s.apiToken)}" placeholder="Kosongkan jika API_TOKEN tidak disetel">
-      </div>
-      <button type="button" class="btn btn-primary btn-block" data-action="save-gas-url" ${state.isLoading ? "disabled" : ""}>
-        ${state.isLoading ? `<span class="spinner"></span>` : ""} Simpan & Tes Koneksi
-      </button>
-    </div>
   `;
 }
 
@@ -762,28 +747,6 @@ export function renderAuthHtml(authDraft) {
             </button>
           `}
         </div>
-
-        <button type="button" class="btn btn-text btn-sm" style="align-self:center;" data-action="toggle-auth-settings">
-          ${authDraft.showServerConfig ? "Tutup Pengaturan Server" : "Pengaturan Koneksi Server (URL / API Token)"}
-        </button>
-
-        ${authDraft.showServerConfig ? `
-          <div class="auth-card" style="padding:18px;gap:12px;">
-            <h3 class="section-title">Koneksi Google Apps Script</h3>
-            <p class="text-xs text-muted" style="margin:0;">Jika server mengaktifkan <code>API_TOKEN</code> di Script Properties Google Apps Script, masukkan token yang sama di bawah ini.</p>
-            <div class="field">
-              <label>URL Web App (/exec)</label>
-              <input class="input" data-field="set_gas_url" value="${escapeHtml(state.settings.gasWebAppUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
-            </div>
-            <div class="field">
-              <label>API Token</label>
-              <input class="input" type="password" data-field="set_api_token" value="${escapeHtml(state.settings.apiToken)}" placeholder="Masukkan API_TOKEN dari Apps Script">
-            </div>
-            <button type="button" class="btn btn-outline btn-block" data-action="save-gas-url" ${state.isLoading ? "disabled" : ""}>
-              ${state.isLoading ? `<span class="spinner"></span>` : ""} Simpan & Tes Koneksi
-            </button>
-          </div>
-        ` : ""}
       </div>
     </div>
   `;

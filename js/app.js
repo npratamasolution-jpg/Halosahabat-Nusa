@@ -63,7 +63,6 @@ const authDraft = {
   otp: "",
   newPassword: "",
   showPass: false,
-  showServerConfig: false,
 };
 
 function makeEmptyOrderDrafts() {
@@ -943,8 +942,6 @@ document.addEventListener("input", (e) => {
   else if (f === "au_pass2") authDraft.confirmPassword = v;
   else if (f === "au_otp") authDraft.otp = v;
   else if (f === "au_newpass") authDraft.newPassword = v;
-  else if (f === "set_gas_url") state.settings.gasWebAppUrl = v;
-  else if (f === "set_api_token") state.settings.apiToken = v;
   else {
     const idx = f.indexOf("_");
     if (idx > 0) {
@@ -1082,9 +1079,6 @@ document.addEventListener("click", async (e) => {
   } else if (act === "toggle-auth-pass") {
     authDraft.showPass = !authDraft.showPass;
     render();
-  } else if (act === "toggle-auth-settings") {
-    authDraft.showServerConfig = !authDraft.showServerConfig;
-    render();
   } else if (act === "auth-step") {
     state.authStep = target.dataset.step;
     render();
@@ -1108,7 +1102,6 @@ document.addEventListener("click", async (e) => {
         state.authStep = "VERIFY_OTP";
         showToast(resp.message, true);
       } else if (String(resp.message || "").toLowerCase().includes("api token")) {
-        authDraft.showServerConfig = true;
         showToast(resp.message, true);
       } else {
         state.failedLoginCount = Math.max(state.failedLoginCount + 1, Number(resp.failedAttempts) || 0);
@@ -1375,14 +1368,6 @@ document.addEventListener("click", async (e) => {
       showToast(`Status izin notifikasi browser: ${perm}`);
       render();
     }
-  } else if (act === "save-gas-url") {
-    persistState();
-    state.isLoading = true; render();
-    try {
-      const resp = await gasCall("ping", {});
-      showToast(resp.success ? `Terhubung ke Google Apps Script (${resp.timestamp})` : resp.message, !resp.success);
-    } catch (err) { showToast(err.message, true); }
-    finally { state.isLoading = false; render(); }
   } else if (act === "open-pdf-upload") {
     openPdfUploadModal(target.dataset.mode);
   } else if (act === "preview-pdf") {
