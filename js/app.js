@@ -63,6 +63,7 @@ const authDraft = {
   otp: "",
   newPassword: "",
   showPass: false,
+  showServerConfig: false,
 };
 
 function makeEmptyOrderDrafts() {
@@ -1081,6 +1082,9 @@ document.addEventListener("click", async (e) => {
   } else if (act === "toggle-auth-pass") {
     authDraft.showPass = !authDraft.showPass;
     render();
+  } else if (act === "toggle-auth-settings") {
+    authDraft.showServerConfig = !authDraft.showServerConfig;
+    render();
   } else if (act === "auth-step") {
     state.authStep = target.dataset.step;
     render();
@@ -1102,6 +1106,9 @@ document.addEventListener("click", async (e) => {
       } else if (resp.requiresVerification) {
         state.pendingVerificationEmail = resp.email || authDraft.username;
         state.authStep = "VERIFY_OTP";
+        showToast(resp.message, true);
+      } else if (String(resp.message || "").toLowerCase().includes("api token")) {
+        authDraft.showServerConfig = true;
         showToast(resp.message, true);
       } else {
         state.failedLoginCount = Math.max(state.failedLoginCount + 1, Number(resp.failedAttempts) || 0);
