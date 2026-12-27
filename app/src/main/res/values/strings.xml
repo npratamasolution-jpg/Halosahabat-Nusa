@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Halosahabat Nusa</string>
+    <string name="tagline">Solusi HVAC Residensial, Komersial &amp; Industrial</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_maintenance">Kartu Maintenance</string>
+    <string name="nav_account">Akun Saya</string>
+    <string name="nav_settings">Pengaturan</string>
+
+    <!-- Auth -->
+    <string name="login_title">Masuk ke Halosahabat Nusa</string>
+    <string name="login_button">Masuk</string>
+    <string name="register_prompt">Belum punya akun? Daftar sekarang</string>
+    <string name="forgot_password_prompt">Lupa password? Reset via email</string>
+    <string name="register_title">Daftar Akun Baru</string>
+    <string name="verify_otp_title">Verifikasi Email</string>
+    <string name="reset_password_title">Reset Password via Email</string>
+
+    <!-- Chat & Notifications -->
+    <string name="live_chat_admin_desc">Live Chat Admin via WhatsApp</string>
+    <string name="whatsapp_admin_number">6281364796931</string>
+    <string name="whatsapp_default_message"> apakah saya bisa mendapatkan info lebih lanjut tentang produk jasa ini?</string>
+    <string name="notification_channel_admin">Notifikasi Order Admin</string>
+    <string name="notification_channel_desc">Notifikasi saat ada order jasa atau unit AC baru dari client</string>
+</resources>

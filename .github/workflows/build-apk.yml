@@ -1,0 +1,145 @@
+name: Build Android APK - Halo Client Nusa
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android APK (:app)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      JAVA_VERSION: '17'
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Update Pre-installed Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --update
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate Android Project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ ! -f "./gradlew" ]; then
+            echo "::error::Gradle Wrapper tidak ditemukan."
+            exit 1
+          fi
+
+          if [ ! -f "./settings.gradle" ] && [ ! -f "./settings.gradle.kts" ]; then
+            echo "::error::File settings Gradle tidak ditemukan."
+            exit 1
+          fi
+
+          if [ ! -f "./app/build.gradle.kts" ]; then
+            echo "::error::Modul :app/build.gradle.kts tidak ditemukan."
+            exit 1
+          fi
+
+          chmod +x ./gradlew
+          echo "Struktur proyek Android Halo Client Nusa tervalidasi."
+
+      - name: Verify Gradle Environment
+        run: |
+          java -version
+          ./gradlew --version
+
+      - name: Prepare Build Secrets
+        shell: bash
+        env:
+          GAS_API_TOKEN: ${{ secrets.GAS_API_TOKEN }}
+        run: |
+          if [ -n "${GAS_API_TOKEN:-}" ]; then
+            printf 'GAS_API_TOKEN=%s\n' "$GAS_API_TOKEN" > .env
+          else
+            cp .env.example .env
+          fi
+
+      - name: Run Unit Tests
+        run: |
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --no-daemon --stacktrace
+
+      - name: Build Debug APK
+        run: |
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      - name: Collect APK Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p build-apks
+
+          find ./app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            -exec cp --parents {} build-apks/ \;
+
+          APK_COUNT=$(find build-apks -type f -name "*.apk" | wc -l)
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "::error::APK tidak ditemukan setelah proses build."
+            exit 1
+          fi
+
+          echo "APK berhasil ditemukan:"
+          find build-apks -type f -name "*.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: halo-client-nusa-debug-apk
+          path: build-apks/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          echo "BUILD GAGAL - DIAGNOSTIK"
+          java -version || true
+          if [ -f "./gradlew" ]; then
+            ./gradlew --version || true
+          fi
+          echo "Struktur direktori:"
+          ls -la
+          echo "Konfigurasi Android:"
+          find . -maxdepth 3 \
+            \( -name "build.gradle" \
+            -o -name "build.gradle.kts" \
+            -o -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \) \
+            -print

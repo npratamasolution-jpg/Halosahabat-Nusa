@@ -1,0 +1,8 @@
+{
+  "name": "Remix Halo Client Nusa",
+  "description": "Aplikasi layanan order jasa cuci AC, servis AC, bongkar pasang AC, dan pembelian unit AC baru skala residensial, komersial, serta industrial terintegrasi Google Spreadsheet.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

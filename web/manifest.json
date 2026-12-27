@@ -1,0 +1,17 @@
+{
+  "name": "Halosahabat Nusa",
+  "short_name": "Halosahabat",
+  "description": "Aplikasi layanan order jasa cuci AC, servis AC, bongkar pasang AC, dan pembelian unit AC baru skala residensial, komersial, serta industrial terintegrasi Google Spreadsheet.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAFAFC",
+  "theme_color": "#E65100",
+  "icons": [
+    {
+      "src": "./assets/ic_app_logo_clean.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
